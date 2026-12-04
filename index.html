@@ -278,7 +278,7 @@ tr.row-selected td{background:rgba(17,121,150,0.10) !important;font-weight:700;}
   <header class="top">
     <div>
       <h1>Dengue Situation Dashboard</h1>
-      <p>National Surveillance — DHF Weekly Report — Week 35, 2026</p>
+      <p>National Surveillance — DHF Weekly Report — Week 27, 2026</p>
     </div>
     <div class="tabs">
       <button class="tab-btn active" data-tab="national"><span class="btn-icon">🇰🇭</span>Cambodia</button>
@@ -387,11 +387,21 @@ tr.row-selected td{background:rgba(17,121,150,0.10) !important;font-weight:700;}
           </div>
         </div>
         <div class="note">Monthly totals: 2018-2025 from the historical line-list, 2026 from the DHF weekly bulletin's own monthly breakdown (through the last reported month — later months are left blank, not zero).</div>
-        <div class="filter-row">
+        <div class="filter-row" style="flex-wrap:wrap;">
           <label>Province:</label>
           <select id="trend-province-select"><option value="__ALL__">All Cambodia</option></select>
           <label>Compare years:</label>
           <div id="trend-year-dropdown"></div>
+          <span style="width:14px;"></span>
+          <!-- label and toggle travel together, so a wrapping row never strands "Shape:" on
+               the line above its own control -->
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <label style="margin:0;">Shape:</label>
+            <div class="seg-toggle" id="n4-shape-toggle">
+              <button type="button" class="seg-btn active" data-shape="line">Lines</button>
+              <button type="button" class="seg-btn" data-shape="bar">Bars by month</button>
+            </div>
+          </span>
         </div>
         <div class="chart-box" style="height:320px;"><canvas id="chart-trend"></canvas></div>
         <div class="note chart-note" id="trend-2026-note" style="margin-top:8px;"></div>
@@ -1646,30 +1656,51 @@ function renderNational(){
     return MONTH_LABELS.map((_,i)=> yr[String(i+1)] || 0);
   }
   let trendChart = null;
+  // 'line' overlays the years across Jan-Dec, which reads seasonality — where the curve peaks.
+  // 'bar' keeps the same twelve month labels but lets Chart.js cluster the datasets, so each
+  // month becomes a group of year bars side by side: January 2018 next to January 2019 and so
+  // on. That answers the other question — how this January compares with previous Januaries —
+  // which the overlaid lines make you trace by eye.
+  let n4Shape = 'line';
   function renderTrendChart(){
     const prov = gProvSelect.value;          // mirrors the shared province, not its own copy
     if(provSelect.value !== prov) provSelect.value = prov;
     const selectedYears = yearDD.getSelected();
+    const isBar = n4Shape === 'bar';
     const datasets = selectedYears.map(y=>{
       const casesSeries = getMonthlySeries(prov, y);
       const raw = sharedMetric === 'ir'
         ? casesSeries.map(c=>{ const pop = popForYear(prov, y); return (pop && c!=null) ? +(c/pop*100000).toFixed(1) : null; })
         : casesSeries;
       const series = clipToMonthWindow(raw);
+      const label = y===2026 ? '2026 (partial, through last reported month)' : String(y);
+      if(isBar){
+        return {
+          label, data: series,
+          // 2026 is hatched for the same reason it is in N2: a part-reported year sitting in a
+          // group of complete ones must not read as a normal, comparable bar.
+          backgroundColor: y===2026 ? hatchPattern(colorForYear(y)) : colorForYear(y),
+          borderWidth: 0,
+        };
+      }
       return {
-        label: y===2026 ? '2026 (partial, through last reported month)' : String(y), data: series,
+        label, data: series,
         borderColor: colorForYear(y), backgroundColor: colorForYear(y), fill:false, tension:.3, pointRadius:3,
         borderWidth: y===2026 ? 3 : 2, spanGaps:false
       };
     });
     if(trendChart) trendChart.destroy();
     trendChart = new Chart(document.getElementById('chart-trend'), {
-      type:'line',
+      type: isBar ? 'bar' : 'line',
       data:{ labels: MONTH_LABELS, datasets },
       options:{ responsive:true, maintainAspectRatio:false,
         interaction:{ mode:'index', intersect:false },
         plugins:{legend:{position:'top', labels:{boxWidth:10, padding: NARROW()?8:10}}, tooltip:{ mode:'index', intersect:false }},
-        scales:{ y:{ beginAtZero:true, title:{display:true, text: sharedMetric==='ir'?'IR per 100,000':'Cases'} } } }
+        scales:{
+          y:{ beginAtZero:true, title:{display:true, text: sharedMetric==='ir'?'IR per 100,000':'Cases'} },
+          x:{ title:{ display:isBar, text:'Each month shows the selected years side by side' },
+              ticks:{ font:{ size: NARROW()?9:11 } } }
+        } }
     });
     const ytdNote = document.getElementById('trend-2026-note');
     if(prov==='__ALL__'){
@@ -1683,6 +1714,12 @@ function renderNational(){
   provSelect.addEventListener('change', ()=> setSharedProvince(provSelect.value));
   document.querySelectorAll('#n4-metric-toggle .seg-btn').forEach(btn=>{
     btn.addEventListener('click', ()=>{ setSharedMetric(btn.dataset.metric); });
+  });
+  document.querySelectorAll('#n4-shape-toggle .seg-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      document.querySelectorAll('#n4-shape-toggle .seg-btn').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active'); n4Shape = btn.dataset.shape; renderTrendChart();
+    });
   });
   renderTrendChart();
 
